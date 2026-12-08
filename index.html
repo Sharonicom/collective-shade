@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Collective Shade</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@200;300&family=David+Libre&display=swap" rel="stylesheet">
+<style>
+/*
+  Collective Shade — פלטת החלל
+  מסך מלא: שמיים בצבעי הבגדים של הנוכחים. בלי טקסט.
+  מקשים (לא נראים על המסך):
+    לחיצה  מסך מלא        S  הסתרת הפלטה        D  חלון בדיקה של המצלמה
+    V  השתקה / סאונד (הסאונד מתחיל בלחיצה הראשונה)
+    הקלטות רוח אמיתיות: לשים ליד הקובץ wind-light.mp3 (רוח קלה ועלים) ו-wind-strong.mp3 (סערה)
+    0 מזג אוויר חי   1 שמיים בהירים   2 סערה   3 גשם        M  מצב הדגמה (בלי מצלמה)   I  הסתרת נתוני מזג האוויר
+  פרמטרים בכתובת: ?lat=32.08&lon=34.78  ?demo
+*/
+html,body{margin:0;height:100%;background:#0d0f14;overflow:hidden;cursor:none}
+body.mouse{cursor:default}
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block}
+#strip{position:fixed;left:50%;bottom:5vh;transform:translateX(-50%);display:flex;align-items:center;gap:2px;transition:opacity 3s ease}
+#strip i{display:block;width:clamp(34px,3.6vw,56px);height:clamp(12px,1.2vw,18px);transition:background-color 1.5s ease}
+#strip i.miss{width:9px;height:9px;margin-inline-start:16px;border-radius:50%}
+#strip{display:none}
+/* the room's palette — 2×2 grid, after the Figma frame "Desktop 7" (1648-wide: grid 434×271, gap 12) */
+#pal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:26.33vw;aspect-ratio:434/271;display:grid;grid-template:1fr 1fr / 1fr 1fr;gap:.728vw;transition:opacity 2s ease}
+#pal.off{opacity:0}
+#pal .c{position:relative;background:#d9d9d9;transition:background-color 1.5s ease}
+#pal .lb{position:absolute;display:flex;flex-direction:column;gap:2px;font-family:'David Libre',Georgia,serif;font-weight:400;line-height:normal;color:#000;max-width:88%;transition:color 1.5s ease}
+#pal .n{font-size:clamp(11px,.607vw,20px);transition:opacity .45s ease}
+#pal .h{font-size:clamp(9px,.485vw,16px)}
+#pal .c:nth-child(odd) .lb{right:.24vw;align-items:flex-end;text-align:right}
+#pal .c:nth-child(even) .lb{left:.24vw;align-items:flex-start;text-align:left}
+#pal .c:nth-child(-n+2) .lb{bottom:.24vw}
+#pal .c:nth-child(n+3) .lb{top:.3vw}
+#info{position:fixed;right:4vw;bottom:5vh;text-align:right;font:200 clamp(15px,1.35vw,22px)/1.45 Heebo,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:#fff;opacity:.88;transition:color 6s ease,opacity 2s ease;pointer-events:none}
+#info div{white-space:nowrap}
+#info .t{font-weight:300}
+#info{text-shadow:0 1px 14px rgba(0,0,0,.12)}
+#strip.off{opacity:0}
+#dbg{position:fixed;right:4vw;bottom:calc(5vh + 4.4em + 40px);width:256px;height:auto;display:none;border-radius:6px;box-shadow:0 8px 30px #0005;font-size:clamp(15px,1.35vw,22px)}
+#tg{display:block;margin:10px 0 0 auto;width:30px;height:16px;padding:0;border-radius:9px;border:1px solid currentColor;background:transparent;color:inherit;position:relative;opacity:.6;cursor:pointer;pointer-events:auto;transition:opacity .4s}
+#tg::after{content:'';position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:currentColor;transition:left .35s ease}
+#tg.on{opacity:1}#tg.on::after{left:16px}#tg:focus-visible{outline:1px solid currentColor;outline-offset:3px}
+video{display:none}
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div id="strip" dir="ltr"></div>
+<div id="pal" dir="ltr"><div class="c"><div class="lb"><span class="n"></span><span class="h"></span></div></div><div class="c"><div class="lb"><span class="n"></span><span class="h"></span></div></div><div class="c"><div class="lb"><span class="n"></span><span class="h"></span></div></div><div class="c"><div class="lb"><span class="n"></span><span class="h"></span></div></div></div>
+<div id="info" dir="rtl"><div id="iP"></div><div class="t" id="iT"></div><div id="iR"></div><button id="tg" aria-label="camera view"></button></div>
+<canvas id="dbg" width="256" height="144"></canvas>
+<video id="cam" playsinline muted></video>
+<script type="module">
+{
+const $ = s => document.querySelector(s);
+const Q = new URLSearchParams(location.search);
+const LAT = +Q.get('lat') || 32.0853, LON = +Q.get('lon') || 34.7818;
+const PLACE = Q.get('place') || 'תל אביב';
+const K = 4;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const mix = (a, b, t) => a + (b - a) * t;
+
+/* ---------- color: sRGB <-> OKLab ---------- */
+const s2l = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+const l2s = c => { c = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.max(c, 0) ** (1 / 2.4) - 0.055; return clamp(Math.round(c * 255), 0, 255); };
+function toLab([r, g, b]) {
+  r = s2l(r); g = s2l(g); b = s2l(b);
+  const l = Math.cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b);
+  const m = Math.cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b);
+  const s = Math.cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b);
+  return [0.2104542553*l + 0.7936177850*m - 0.0040720468*s,
+          1.9779984951*l - 2.4285922050*m + 0.4505937099*s,
+          0.0259040371*l + 0.7827717662*m - 0.8086757660*s];
+}
+function toRgb([L, a, b]) {
+  const l = (L + 0.3963377774*a + 0.2158037573*b) ** 3;
+  const m = (L - 0.1055613458*a - 0.0638541728*b) ** 3;
+  const s = (L - 0.0894841775*a - 1.2914855480*b) ** 3;
+  return [l2s(4.0767416621*l - 3.3077115913*m + 0.2309699292*s),
+          l2s(-1.2684380046*l + 2.6097574011*m - 0.3413193965*s),
+          l2s(-0.0041960863*l - 0.7034186147*m + 1.7076147010*s)];
+}
+const hexLab = h => toLab([1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+const labHex = c => '#' + toRgb(c).map(v => v.toString(16).padStart(2, '0')).join('');
+const css = (c, a = 1) => { const [r, g, b] = toRgb(c); return `rgba(${r},${g},${b},${a})`; };
+const d2 = (p, q) => (p[0]-q[0])**2 + (p[1]-q[1])**2 + (p[2]-q[2])**2;
+const lerp3 = (p, q, t) => [mix(p[0], q[0], t), mix(p[1], q[1], t), mix(p[2], q[2], t)];
+const chroma = c => Math.hypot(c[1], c[2]);
+const hue = c => Math.atan2(c[2], c[1]);
+const shape = (c, L, cs = 1) => [clamp(L, 0.04, 0.98), c[1] * cs, c[2] * cs];
+const lch = (L, C, h) => [L, C * Math.cos(h), C * Math.sin(h)];
+/* iPhone-weather saturation: keep the hue of what's worn, push its chroma; near-greys lean sky-blue */
+const SKY = [Math.cos(4.55), Math.sin(4.55)];
+/* real-sky gradients [zenith, horizon]: clear → overcast → storm */
+const SKYDAY   = [['#2468d8','#9fd2f6'], ['#6f7f92','#bcc6d0'], ['#2b333f','#5b6673']].map(p => p.map(hexLab));
+const SKYNIGHT = [['#081233','#2b3f72'], ['#161b25','#363e4b'], ['#0b0e14','#232831']].map(p => p.map(hexLab));
+const SUN = hexLab('#fff3d6');
+const vivid = (c, L, boost, minC) => {
+  const C0 = chroma(c), dir = C0 > 0.015 ? [c[1] / C0, c[2] / C0] : SKY;
+  const C = Math.min(Math.max(C0 * boost, minC), 0.2);
+  return [clamp(L, 0.04, 0.985), dir[0] * C, dir[1] * C];
+};
+
+/* ---------- room palette state ---------- */
+const EMPTY = ['#c7cbd4','#a8afbf','#e2dbd2','#8d95a7'].map(hexLab);
+const room  = EMPTY.map(lab => ({ lab: lab.slice(), w: 1 / K }));   // target (from camera)
+const shown = EMPTY.map(lab => ({ lab: lab.slice(), w: 1 / K }));   // what's on screen (slow)
+let missT = lch(0.74, 0.12, 0.6), miss = missT.slice();
+let present = 0;                                                   // 0 = empty room, 1 = people
+
+function kmeans(pts) {
+  const c = room.map(o => o.lab.slice());
+  let cnt = [];
+  for (let it = 0; it < 7; it++) {
+    const sum = c.map(() => [0, 0, 0]); cnt = new Array(K).fill(0);
+    for (const p of pts) {
+      let bi = 0, bd = 1e9;
+      for (let k = 0; k < K; k++) { const d = d2(p, c[k]); if (d < bd) { bd = d; bi = k; } }
+      cnt[bi]++; sum[bi][0] += p[0]; sum[bi][1] += p[1]; sum[bi][2] += p[2];
+    }
+    for (let k = 0; k < K; k++)
+      c[k] = cnt[k] ? sum[k].map(v => v / cnt[k]) : pts[(Math.random() * pts.length) | 0].slice();
+  }
+  return c.map((lab, k) => ({ lab, w: cnt[k] / pts.length }));
+}
+
+function ingest(pts) {
+  if (pts.length < 60) {                         // nobody here: drift back to mist
+    present = mix(present, 0, 0.08);
+    room.forEach((o, k) => { o.lab = lerp3(o.lab, EMPTY[k], 0.04); o.w = mix(o.w, 1 / K, 0.04); });
+    return;
+  }
+  present = mix(present, 1, 0.3);
+  if (pts.length > 4000) { const s = []; for (let i = 0; i < 4000; i++) s.push(pts[(Math.random() * pts.length) | 0]); pts = s; }
+  const res = kmeans(pts);
+  res.forEach((r, k) => { room[k].lab = lerp3(room[k].lab, r.lab, 0.75); room[k].w = mix(room[k].w, r.w, 0.75); });
+}
+
+/* ---------- camera + clothes segmentation (nothing is stored) ---------- */
+const video = $('#cam'), work = document.createElement('canvas');
+const SW = 256; let SH = 144;                                  // sampling size; height follows the camera's shape
+work.width = SW; work.height = SH;
+const wx = work.getContext('2d', { willReadFrequently: true });
+const dbg = $('#dbg'), dx = dbg.getContext('2d');
+let seg = null, segKind = '', segState = 'loading', demo = Q.has('demo'), camOK = false;
+
+const isSkin = (r, g, b) => {
+  const cb = 128 - 0.168736*r - 0.331264*g + 0.5*b, cr = 128 + 0.5*r - 0.418688*g - 0.081312*b;
+  return r > 80 && r > g && r > b && cr > 138 && cr < 170 && cb > 85 && cb < 125;
+};
+
+function sampleCamera() {
+  if (demo || !camOK || video.readyState < 2) return;
+  const H = Math.round(SW * (video.videoHeight || 9) / (video.videoWidth || 16));
+  if (H !== SH) { SH = work.height = dbg.height = H; }
+  wx.drawImage(video, 0, 0, SW, SH);
+  const img = wx.getImageData(0, 0, SW, SH), px = img.data;
+  // the whole frame: people, clothes, objects, the room itself
+  const pts = [];
+  for (let y = 0; y < SH; y += 2) for (let x = 0; x < SW; x += 2) {
+    const i = (y * SW + x) * 4, lab = toLab([px[i], px[i + 1], px[i + 2]]);
+    pts.push(lab);                                         // every pixel counts the same: a pure area average
+  }
+  if (dbgOn) { dx.putImageData(img, 0, 0); status(`camera ✓  ${video.videoWidth}×${video.videoHeight}  whole frame  ${soundState()}`); }
+  ingest(pts);
+}
+let camErr = '';
+const soundState = () => audioErr ? 'sound ✗ ' + audioErr : !AC ? 'sound: click' : AC.state !== 'running' ? 'sound: ' + AC.state : muted ? 'sound: muted' : 'sound ✓';
+function status(txt) {
+  dx.fillStyle = 'rgba(0,0,0,.6)'; dx.fillRect(0, dbg.height - 20, SW, 20);
+  dx.fillStyle = '#fff'; dx.font = '10px sans-serif'; dx.fillText(txt, 6, dbg.height - 6);
+}
+setInterval(() => { if (dbgOn && !camOK) { dx.clearRect(0, 0, SW, dbg.height); status('camera ✗ ' + camErr + '  ' + soundState()); } }, 1000);
+
+async function loadSegmenter() {
+  const V = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const M = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/';
+  let vis, fs;
+  try { vis = await import(V + '/vision_bundle.mjs'); fs = await vis.FilesetResolver.forVisionTasks(V + '/wasm'); }
+  catch (e) { segState = 'offline'; console.warn('segmenter library unavailable', e); return; }
+  for (const [kind, url] of [['clothes', M + 'selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'],
+                             ['person', M + 'deeplab_v3/float32/1/deeplab_v3.tflite']]) {
+    try {
+      seg = await vis.ImageSegmenter.createFromOptions(fs, { baseOptions: { modelAssetPath: url },
+        runningMode: 'IMAGE', outputCategoryMask: true, outputConfidenceMasks: false });
+      segKind = kind; return;
+    } catch (e) { segState = 'error'; console.warn('model failed: ' + kind, e); }
+  }
+}
+
+async function startCamera() {
+  if (demo) return;
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 3840 }, height: { ideal: 2160 }, resizeMode: 'none' }, audio: false });
+    video.srcObject = st; await video.play(); camOK = true;
+  } catch (e) { camErr = e.name || String(e); console.warn('no camera — open this file in Chrome and allow the camera', e); }
+}
+
+/* ---------- demo crowd (when there is no camera) ---------- */
+const WARDROBE = ['#1b1b1d','#e9e0cf','#b98b5a','#4a6a8f','#6b6b3a','#6d1f2b','#f2f2ee','#8a8a88','#1f2a44',
+                  '#e7a6b5','#a7b79b','#4b2e22','#c0282d','#f1df9a','#2f4f4a','#d9c2a7','#7a5c8e'].map(hexLab);
+const crowd = [];
+const newPerson = () => ({ cols: [WARDROBE[(Math.random() * WARDROBE.length) | 0], WARDROBE[(Math.random() * WARDROBE.length) | 0]], size: rnd(0.6, 1.4) });
+for (let i = 0; i < 5; i++) crowd.push(newPerson());
+setInterval(() => {
+  if (!demo) return;
+  if (Math.random() < 0.5 && crowd.length < 10) crowd.push(newPerson());
+  else if (crowd.length > 2) crowd.splice((Math.random() * crowd.length) | 0, 1);
+}, 9000);
+function sampleDemo() {
+  if (!demo) return;
+  const pts = [];
+  for (const p of crowd) p.cols.forEach((c, j) => {
+    const n = (j ? 120 : 260) * p.size;
+    for (let i = 0; i < n; i++) pts.push([c[0] + rnd(-.03, .03), c[1] + rnd(-.01, .01), c[2] + rnd(-.01, .01)]);
+  });
+  ingest(pts);
+}
+setInterval(() => { sampleCamera(); sampleDemo(); }, 800);
+
+/* ---------- weather (Open-Meteo) ---------- */
+let live = { cloud: 40, wind: 9, rain: 0, day: 1, thunder: 0, temp: null, prob: null }, override = null;
+const PRESETS = { 1: { cloud: 8, wind: 6, gust: 12, rain: 0, day: 1, thunder: 0, temp: 24, prob: 0 },
+                  2: { cloud: 96, wind: 48, gust: 85, rain: 1.2, day: 1, thunder: 1, temp: 13, prob: 90 },
+                  3: { cloud: 85, wind: 16, gust: 30, rain: 2.5, day: 1, thunder: 0, temp: 15, prob: 80 } };
+async function fetchWeather() {
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,cloud_cover,wind_speed_10m,wind_gusts_10m,precipitation,is_day,weather_code&hourly=precipitation_probability&forecast_days=2&timezone=auto`);
+    const j = await r.json(), c = j.current;
+    const hi = j.hourly.time.findIndex(h => h.slice(0, 13) === c.time.slice(0, 13));
+    live = { cloud: c.cloud_cover, wind: c.wind_speed_10m, gust: c.wind_gusts_10m, rain: c.precipitation, day: c.is_day, thunder: c.weather_code >= 95 ? 1 : 0,
+             temp: c.temperature_2m, prob: hi >= 0 ? j.hourly.precipitation_probability[hi] : null };
+  } catch (e) { console.warn('weather offline', e); }
+}
+fetchWeather(); setInterval(fetchWeather, 10 * 60 * 1000);
+const W = () => override || live;
+const moodOf = w => clamp(0.62 * w.cloud / 100 + 0.25 * Math.min(w.rain, 3) / 3 + 0.2 * w.thunder);
+let mood = moodOf(W()), wind = W().wind, dayS = W().day, rainS = 0;
+
+/* ---------- the missing shade (The Color API + hue gap) ---------- */
+function hueGap() {
+  const hs = shown.filter(o => o.w > 0.05 && chroma(o.lab) > 0.035).map(o => (hue(o.lab) + 2 * Math.PI) % (2 * Math.PI)).sort((a, b) => a - b);
+  if (!hs.length) return lch(0.72, 0.13, 0.55);                  // all neutral → a warm rose
+  let best = 0, at = hs[0] + Math.PI;
+  hs.forEach((h, i) => { const nx = i + 1 < hs.length ? hs[i + 1] : hs[0] + 2 * Math.PI; if (nx - h > best) { best = nx - h; at = h + (nx - h) / 2; } });
+  return lch(0.72, 0.13, at);
+}
+async function findMissing() {
+  const dom = shown.reduce((a, b) => (b.w > a.w ? b : a)).lab;
+  const cands = [hueGap()];
+  try {
+    const hex = labHex(dom).slice(1);
+    const j = await (await fetch(`https://www.thecolorapi.com/scheme?hex=${hex}&mode=analogic-complement&count=5&format=json`)).json();
+    j.colors.forEach(c => cands.push(toLab([c.rgb.r, c.rgb.g, c.rgb.b])));
+  } catch (e) { /* offline: the hue gap alone */ }
+  let best = cands[0], bs = -1;
+  for (const c of cands) {
+    const s = Math.min(...shown.filter(o => o.w > 0.04).map(o => d2(c, o.lab))) + 0.2 * chroma(c);
+    if (s > bs) { bs = s; best = c; }
+  }
+  const h = hue(best), C = Math.max(chroma(best), 0.11);
+  missT = lch(clamp(best[0], 0.62, 0.82), Math.min(C, 0.17), h);
+}
+setTimeout(findMissing, 6000); setInterval(findMissing, 40000);
+
+/* ---------- canvas & clouds ---------- */
+const cv = $('#sky'), ctx = cv.getContext('2d');
+let VW, VH, dpr;
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 1.5); VW = innerWidth; VH = innerHeight;
+  cv.width = VW * dpr; cv.height = VH * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize(); addEventListener('resize', resize);
+
+function makeMask(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), n = 20 + (Math.random() * 12) | 0;
+  for (let i = 0; i < n; i++) {
+    const u = Math.random(), edge = 1 - Math.abs(u - 0.5) * 2;
+    const x = w * (0.12 + 0.76 * u), r = h * (0.14 + 0.26 * Math.random()) * (0.45 + 0.55 * edge);
+    const y = h * 0.66 - edge * h * 0.3 * Math.random();
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,.85)'); gr.addColorStop(0.6, 'rgba(255,255,255,.6)'); gr.addColorStop(0.85, 'rgba(255,255,255,.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  g.globalCompositeOperation = 'destination-out';                  // soften the base
+  const fade = g.createLinearGradient(0, h * 0.68, 0, h);
+  fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = fade; g.fillRect(0, 0, w, h);
+  return c;
+}
+
+const POOL = 34, clouds = [];
+function pickIdx() { let r = Math.random() * shown.reduce((s, o) => s + o.w, 0); for (let k = 0; k < K; k++) { r -= shown[k].w; if (r <= 0) return k; } return 0; }
+function placeCloud(c, anywhere) {
+  const base = Math.min(VW, VH * 1.6);
+  c.w = base * mix(0.28, 0.68, c.z) * rnd(0.8, 1.25); c.h = c.w * rnd(0.38, 0.5);
+  c.x = anywhere ? rnd(-c.w, VW) : -c.w - rnd(0, VW * 0.3);
+  c.y = VH * mix(0.02, 0.74, c.z) * rnd(0.6, 1.1) - c.h * 0.3;
+  if (!c.rebel) c.idx = pickIdx();
+}
+for (let i = 0; i < POOL; i++) {
+  const c = { z: Math.random(), a: 0, ph: rnd(0, 7), rebel: i === 0 };
+  if (c.rebel) c.z = 0.72;
+  c.mask = makeMask(640, 300); c.tint = document.createElement('canvas'); c.tint.width = 640; c.tint.height = 300;
+  placeCloud(c, true); clouds.push(c);
+}
+const order = clouds.slice().sort((a, b) => a.z - b.z);
+
+function tint(c, top, bot) {
+  const g = c.tint.getContext('2d');
+  g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, 640, 300); g.drawImage(c.mask, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  const gr = g.createLinearGradient(0, 40, 0, 285);
+  gr.addColorStop(0, css(top)); gr.addColorStop(1, css(bot));
+  g.fillStyle = gr; g.fillRect(0, 0, 640, 300);
+}
+
+/* contrast logic: the sky follows the weather outside, one cloud follows the room against it */
+function rebelIdx() {
+  const live = shown.map((o, k) => [o, k]).filter(([o]) => o.w > 0.06);
+  if (!live.length) return 0;
+  return (mood > 0.5 ? live.reduce((a, b) => (b[0].lab[0] > a[0].lab[0] ? b : a))
+                     : live.reduce((a, b) => (b[0].lab[0] < a[0].lab[0] ? b : a)))[1];
+}
+const CLOUD_TOP = hexLab('#ffffff'), CLOUD_BELLY = hexLab('#b4c0d2');
+function cloudCols(c) {                     // natural clouds: white tops, soft grey-blue bellies; only the weather shades them
+  const night = mix(0.6, 1, dayS);
+  return [vivid(CLOUD_TOP, mix(0.985, 0.64, mood) * night, 1, 0.006),
+          vivid(CLOUD_BELLY, mix(0.8, 0.4, mood) * night, 1, mix(0.03, 0.012, mood))];
+}
+
+/* stars, rain, grain */
+const stars = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random() * 0.6, p: rnd(0, 7), s: rnd(0.4, 1.3) }));
+const drops = Array.from({ length: 180 }, () => ({ x: Math.random(), y: Math.random(), v: rnd(0.5, 0.9), l: rnd(14, 34) }));
+const grain = document.createElement('canvas'); grain.width = grain.height = 200;
+{ const g = grain.getContext('2d'), d = g.createImageData(200, 200);
+  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i+1] = d.data[i+2] = v; d.data[i+3] = 9; }
+  g.putImageData(d, 0, 0); }
+const grainPat = ctx.createPattern(grain, 'repeat');
+
+/* ---------- swatch strip ---------- */
+const strip = $('#strip');
+strip.innerHTML = '<i></i>'.repeat(K);
+/* names: The Color API; offline, the nearest colour in Sanzo Wada's dictionary */
+const SANZO = [["Hermosa Pink","f9c1ce"],["Corinthian Pink","f8b6ba"],["Cameo Pink","e0b3b6"],["Fawn","d1b0a7"],["Light Brown Drab","b59392"],["Coral Red","f58e84"],["Fresh Color","f6917e"],["Grenadine Pink","f48067"],["Eosine Pink","f37f94"],["Spinel Red","f27291"],["Old Rose","d46d7a"],["Eugenia Red | A","e2625e"],["Eugenia Red | B","da525d"],["Raw Sienna","bb7125"],["Vinaceous Tawny","c56127"],["Jasper Red","eb5324"],["Spectrum Red","e31f26"],["Red Orange","dd4027"],["Etruscan Red","c55347"],["Burnt Sienna","ae5224"],["Ochre Red","ab544d"],["Scarlet","cb2f43"],["Carmine","cc1236"],["Indian Lake","c53c69"],["Rosolanc Purple","b73f74"],["Pomegranite Purple","b71f57"],["Hydrangea Red","a94151"],["Brick Red","a84222"],["Carmine Red","a62c37"],["Pompeian Red","ab2439"],["Red","a72144"],["Brown","7c4226"],["Hay's Russet","793327"],["Vandyke Red","82241f"],["Pansy Purple","7d133a"],["Pale Burnt Lake","802626"],["Violet Red","642d5e"],["Vistoris Lake","6d4145"],["Sulpher Yellow","f5ecc2"],["Pale Lemon Yellow","ffefae"],["Naples Yellow","fbe6a0"],["Ivory Buff","ebd3a2"],["Seashell Pink","fdd4bd"],["Light Pinkish Cinnamon","fcc79b"],["Pinkish Cinnamon","eeb480"],["Cinnamon Buff","fdc57e"],["Cream Yellow","fdbf68"],["Golden Yellow","f3a257"],["Vinaceous Cinnamon","eea78c"],["Ochraceous Salmon","d8a37b"],["Isabella Color","c5a56e"],["Maple","c59f6b"],["Olive Buff","c1c494"],["Ecru","c2ae93"],["Yellow","fff200"],["Lemon Yellow","f8ed43"],["Apricot Yellow","ffdd00"],["Pyrite Yellow","cab356"],["Olive Ocher","d6b43e"],["Yellow Ocher","e2b540"],["Orange Yellow","fcb315"],["Yellow Orange","f99d1b"],["Apricot Orange","f68c50"],["Orange","f37420"],["Peach Red","f15a30"],["English Red","d96629"],["Cinnamon Rufous","c27544"],["Orange Rufous","c16b27"],["Sulphine Yellow","c19f2c"],["Khaki","bc892b"],["Citron Yellow","b2b73e"],["Citrine","b09f36"],["Buffy Citrine","96874d"],["Dark Citrine","8b835b"],["Light Grayish Olive","848061"],["Krongbergs Green","84875e"],["Olive","837e31"],["Orange Citrine","986f2d"],["Sudan Brown","a36752"],["Olive Green","6b7140"],["Light Brownish Olive","806e4b"],["Deep Grayish Olive","635a3a"],["Pale Raw Umber","71502f"],["Sepia","644b1e"],["Madder Brown","762c19"],["Mars Brown Tobacco","653514"],["Vandyke Brown","4b3317"],["Turquoise Green","b5decc"],["Glaucous Green","b4cdc2"],["Dark Greenish Glaucous","b7c2a9"],["Yellow Green","afd472"],["Light Green Yellow","c7d14f"],["Night Green","87c540"],["Olive Yellow","a6a159"],["Artemesia Green","709390"],["Andover Green","6d7e77"],["Rainette Green","8fa071"],["Chromium Green","719470"],["Pistachio Green","648f7b"],["Sea Green","00b49b"],["Benzol Green","00978d"],["Light Porcelain Green","00908a"],["Green","489b6e"],["Dull Viridian Green","009465"],["Oil Green","819238"],["Diamine Green","1a7444"],["Cossack Green","437742"],["Lincoln Green","555832"],["Blackish Olive","42533e"],["Deep Slate Olive","253122"],["Nile Blue","bce4e5"],["Pale King's Blue","a7d4e4"],["Light Glaucous Blue","a5c8d1"],["Salvia Blue","97acc8"],["Cobalt Green","96d1aa"],["Calamine BLue","78cdd0"],["Venice Green","62c6bf"],["Cerulian Blue","0093a5"],["Peacock Blue","00939b"],["Green Blue","099197"],["Olympic Blue","5a82b3"],["Blue","006eb8"],["Antwarp Blue","007190"],["Helvetia Blue","005b8d"],["Dark Medici Blue","547076"],["Dusky Green","004f46"],["Deep Lyons Blue","1c4286"],["Violet Blue","40456a"],["Vandar Poel's Blue","064f6e"],["Dark Tyrian Blue","12354e"],["Dull Violet Black","1e0e3f"],["Deep Indigo","051230"],["Deep Slate Green","112f2c"],["Grayish Lavender - A","b5b1d8"],["Grayish Lavender - B","c0a9b3"],["Laelia Pink","ca92a8"],["Lilac","b984af"],["Eupatorium Purple","bf5892"],["Light Mauve","9a72aa"],["Aconite Violet","a36aa5"],["Dull Blue Violet","80719e"],["Dark Soft Violet","66629c"],["Blue Violet","6450a1"],["Purple Drab","84565b"],["Deep Violet / Plumbeous","70727c"],["Veronia Purple","8c4c62"],["Dark Slate Purple","704357"],["Taupe Brown","7a4456"],["Violet Carmine","713b4c"],["Violet","4f4086"],["Red Violet","59256a"],["Cotinga Purple","501345"],["Dusky Madder Violet","4e1d4c"],["White","ffffff"],["Neutral Gray","b6bfc1"],["Mineral Gray","a2b0ad"],["Warm Gray","a1a39a"],["Slate Color","34454c"],["Black","111314"]].map(([n, h]) => [n, hexLab('#' + h)]);
+const cards = [...document.querySelectorAll('#pal .c')];
+const named = cards.map(() => ({ lab: null, busy: false, name: '' }));
+const nameCache = new Map();
+const sanzoName = lab => SANZO.reduce((a, b) => (d2(b[1], lab) < d2(a[1], lab) ? b : a))[0];
+function setName(k, name) {
+  if (named[k].name === name) return;
+  named[k].name = name;
+  const el = cards[k].querySelector('.n');
+  el.style.opacity = 0;
+  setTimeout(() => { el.textContent = name.toLowerCase(); el.style.opacity = 1; }, 450);
+}
+async function nameCard(k, lab) {
+  const st = named[k]; st.busy = true; st.lab = lab.slice();
+  const hex = labHex(lab).slice(1), key = hex.replace(/../g, c => (parseInt(c, 16) & 0xf8).toString(16).padStart(2, '0'));
+  let name = nameCache.get(key);
+  if (!name) {
+    try { name = (await (await fetch(`https://www.thecolorapi.com/id?hex=${hex}&format=json`)).json()).name.value; }
+    catch (e) { name = sanzoName(lab); }
+    nameCache.set(key, name);
+  }
+  setName(k, name); st.busy = false;
+}
+function drawPalette() {
+  shown.forEach((o, k) => {
+    const c = cards[k], hex = labHex(o.lab);
+    c.style.backgroundColor = hex;
+    c.querySelector('.h').textContent = hex;
+    c.querySelector('.lb').style.color = o.lab[0] > 0.62 ? '#000' : 'rgba(255,255,255,.92)';
+    const st = named[k];
+    if (!st.busy && (!st.lab || d2(st.lab, room[k].lab) > 0.0012) && d2(o.lab, room[k].lab) < 0.0004) nameCard(k, room[k].lab);
+  });
+}
+setInterval(drawPalette, 500);
+let horL = 0.6;
+function drawStrip() {
+  const sw = strip.children, sorted = shown.slice().sort((a, b) => a.lab[0] - b.lab[0]);
+  sorted.forEach((o, k) => { sw[k].style.backgroundColor = labHex(o.lab); });
+  const w = W(), byW = shown.slice().sort((a, b) => b.w - a.w);
+  $('#info').style.color = horL > 0.64 ? 'rgba(20,22,28,.85)' : 'rgba(255,255,255,.92)';
+  $('#iT').textContent = w.temp == null ? '' : Math.round(w.temp) + '°';
+  $('#iR').textContent = w.prob == null ? '' : 'גשם ' + Math.round(w.prob) + '%';
+  $('#iP').textContent = PLACE;
+}
+setInterval(drawStrip, 800); drawStrip();
+
+/* ---------- frame ---------- */
+let last = performance.now(), t = 0, tintClock = 0, flash = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; t += dt;
+  const w = W(), e = s => 1 - Math.exp(-dt / s);
+
+  shown.forEach((o, k) => { o.lab = lerp3(o.lab, room[k].lab, e(1.6)); o.w = mix(o.w, room[k].w, e(1.6)); });   // ~5 s to settle
+  miss = lerp3(miss, missT, e(14));
+  mood = mix(mood, moodOf(w), e(override ? 4 : 30));
+  wind = mix(wind, w.wind, e(8)); dayS = mix(dayS, w.day, e(30)); rainS = mix(rainS, Math.min(w.rain, 3) / 3, e(6));
+
+  /* sky: deep zenith from the dominant colour, horizon from the second */
+  /* the sky itself is the real weather outside — only the clouds wear the room's colours */
+  const skyAt = (day, i) => {
+    const S = day ? SKYDAY : SKYNIGHT;
+    return mood < 0.5 ? lerp3(S[0][i], S[1][i], mood / 0.5) : lerp3(S[1][i], S[2][i], (mood - 0.5) / 0.5);
+  };
+  const zen = lerp3(skyAt(0, 0), skyAt(1, 0), dayS), hor = lerp3(skyAt(0, 1), skyAt(1, 1), dayS); horL = hor[0];
+  const g = ctx.createLinearGradient(0, 0, 0, VH);
+  g.addColorStop(0, css(zen)); g.addColorStop(0.45, css(lerp3(zen, hor, 0.45))); g.addColorStop(1, css(hor));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
+
+  /* stars when the night is clear */
+  const sa = (1 - dayS) * (1 - mood);
+  if (sa > 0.02) for (const s of stars) {
+    ctx.fillStyle = `rgba(255,255,255,${(sa * (0.35 + 0.35 * Math.sin(t * 0.6 + s.p))).toFixed(3)})`;
+    ctx.beginPath(); ctx.arc(s.x * VW, s.y * VH, s.s, 0, 7); ctx.fill();
+  }
+
+  /* the missing shade: a light behind the clouds, breathing */
+  const sx = VW * (0.5 + 0.025 * Math.sin(t * 0.011)), sy = VH * (0.13 + 0.015 * Math.cos(t * 0.017));
+  const R = Math.max(VW, VH) * (0.55 + 0.03 * Math.sin(t * 0.25));
+  const sunA = (1 - 0.6 * mood) * mix(0.45, 1, dayS) * (0.92 + 0.08 * Math.sin(t * 0.25));
+  const warm = SUN, deep = hexLab('#ffe2a8');
+  ctx.globalCompositeOperation = 'screen';
+  const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, R);
+  sg.addColorStop(0, `rgba(255,255,255,${0.97 * sunA})`);
+  sg.addColorStop(0.035, `rgba(255,255,255,${0.9 * sunA})`);
+  sg.addColorStop(0.08, css(warm, 0.75 * sunA));
+  sg.addColorStop(0.22, css(deep, 0.32 * sunA));
+  sg.addColorStop(0.55, css(deep, 0.08 * sunA));
+  sg.addColorStop(1, css(deep, 0));
+  ctx.fillStyle = sg; ctx.fillRect(0, 0, VW, VH);
+  const rr = R * 0.36, ring = ctx.createRadialGradient(sx, sy, rr * 0.86, sx, sy, rr * 1.1);   // soft halo ring
+  ring.addColorStop(0, css(warm, 0)); ring.addColorStop(0.5, css(warm, 0.07 * sunA)); ring.addColorStop(1, css(warm, 0));
+  ctx.fillStyle = ring; ctx.beginPath(); ctx.arc(sx, sy, rr * 1.1, 0, 7); ctx.fill();
+  [[0.55, 0.035], [1.25, 0.06], [1.6, 0.022]].forEach(([k, r]) => {                        // lens flares
+    const fx = sx + (VW / 2 - sx) * k * 2, fy = sy + (VH / 2 - sy) * k * 2, fr = VH * r;
+    const fg = ctx.createRadialGradient(fx, fy, 0, fx, fy, fr);
+    fg.addColorStop(0, css(warm, 0.1 * sunA)); fg.addColorStop(0.8, css(warm, 0.06 * sunA)); fg.addColorStop(1, css(warm, 0));
+    ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fx, fy, fr, 0, 7); ctx.fill();
+  });
+  ctx.globalCompositeOperation = 'source-over';
+
+  /* clouds */
+  const target = Math.round(mix(7, POOL - 1, w.cloud / 100));
+  const ri = rebelIdx(); clouds[0].idx = ri;
+  tintClock -= dt;
+  const retint = tintClock <= 0; if (retint) tintClock = 0.4;
+  if (w.thunder && Math.random() < dt / 14) { flash = 1; thunder(); }
+  flash = Math.max(0, flash - dt * 2.2);
+
+  order.forEach((c, i) => {
+    const on = c.rebel ? present > 0.3 : clouds.indexOf(c) <= target;
+    c.a = mix(c.a, on ? 1 : 0, e(c.rebel ? 4 : 7));
+    c.x += (6 + wind * 1.1) * mix(0.35, 1.2, c.z) * dt;
+    if (c.x > VW + 20) placeCloud(c, false);
+    if (c.a < 0.01) return;
+    if (retint) { const [top, bot] = cloudCols(c); tint(c, top, bot); }
+    const b = 1 + 0.025 * Math.sin(t * 0.18 + c.ph);
+    const cw = c.w * b, ch = c.h * b, cy = c.y + Math.sin(t * 0.07 + c.ph) * 6;
+    if (false) {                                                    // (no coloured rebel cloud: clouds stay natural)
+      const col = cloudCols(c)[0], gx = c.x + cw / 2, gy = cy + ch * 0.55;
+      const hg = ctx.createRadialGradient(gx, gy, 0, gx, gy, cw * 0.75);
+      hg.addColorStop(0, css(col, 0.22 * c.a)); hg.addColorStop(1, css(col, 0));
+      ctx.fillStyle = hg; ctx.fillRect(gx - cw, gy - cw, cw * 2, cw * 2);
+    }
+    ctx.globalAlpha = c.a * mix(0.72, 1, c.z);
+    ctx.drawImage(c.tint, c.x, cy, cw, ch);
+    ctx.globalAlpha = 1;
+  });
+
+  /* rain: thin threads in the lightest worn colour */
+  if (rainS > 0.02) {
+    const lc = shown.reduce((a, b) => (b.lab[0] > a.lab[0] ? b : a)).lab;
+    ctx.strokeStyle = css(shape(lc, 0.85, 0.6), 0.16 * rainS); ctx.lineWidth = 1;
+    ctx.beginPath();
+    const n = Math.round(drops.length * rainS), slant = wind * 0.012;
+    for (let i = 0; i < n; i++) {
+      const d = drops[i]; d.y += d.v * dt * 0.9; if (d.y > 1.05) { d.y = -0.05; d.x = Math.random(); }
+      const x = d.x * VW, y = d.y * VH; ctx.moveTo(x, y); ctx.lineTo(x - d.l * slant, y - d.l);
+    }
+    ctx.stroke();
+  }
+
+  if (flash > 0) { ctx.fillStyle = `rgba(235,240,255,${flash * 0.2})`; ctx.fillRect(0, 0, VW, VH); }
+
+  ctx.save(); ctx.translate((Math.random() * 200) | 0, (Math.random() * 200) | 0);
+  ctx.fillStyle = grainPat; ctx.fillRect(-200, -200, VW + 400, VH + 400); ctx.restore();
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---------- sound: the outside, synthesised live (no files) ---------- */
+/* real recordings, if they sit next to this file: wind-light.mp3 (breeze + leaves), wind-strong.mp3 (storm) */
+const REAL = {};
+for (const n of ['light', 'strong']) {
+  const a = new Audio(`wind-${n}.mp3`); a.loop = true; a.volume = 0; a.preload = 'auto';
+  a.addEventListener('canplay', () => { REAL[n] = a; }, { once: true });
+  a.addEventListener('error', () => console.info(`wind-${n}.mp3 not found — using synthesised wind`));
+  REAL['el_' + n] = a;
+}
+let realFade = 0;
+let AC = null, A = {}, muted = false, gust = 0.5, gustT = 0.5, gustClock = 0;
+const windI = () => clamp(W().wind / 45);                    // 0 = still air … 1 = storm (km/h)
+const gustI = () => clamp(((W().gust ?? W().wind * 1.6) - W().wind) / 35);
+
+function noiseBuf(kind, sec = 6) {
+  const n = AC.sampleRate * sec, b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0);
+  let l = 0, b0 = 0, b1 = 0, b2 = 0;
+  for (let i = 0; i < n; i++) {
+    const w = Math.random() * 2 - 1;
+    if (kind === 'brown') { l = (l + 0.02 * w) / 1.02; d[i] = l * 3.5; }
+    else if (kind === 'pink') { b0 = 0.99765 * b0 + w * 0.099; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0527; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2; }
+    else d[i] = w * 0.5;
+  }
+  return b;
+}
+const loop = buf => { const s = AC.createBufferSource(); s.buffer = buf; s.loop = true; s.loopStart = rnd(0, 1); s.start(0, rnd(0, 5)); return s; };
+const filt = (type, f, q = 0.7) => { const x = AC.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; return x; };
+const gain = v => { const g = AC.createGain(); g.gain.value = v; return g; };
+const chain = (...n) => { for (let i = 0; i < n.length - 1; i++) n[i].connect(n[i + 1]); return n[n.length - 1]; };
+const set = (p, v, tau = 0.4) => p.setTargetAtTime(v, AC.currentTime, tau);
+
+let audioErr = '';
+function startAudio() {
+  for (const n of ['light', 'strong']) { const a = REAL['el_' + n]; if (a.paused) a.play().catch(() => {}); }
+  try {
+    if (AC) { if (AC.state !== 'running') AC.resume(); return; }
+    buildAudio();
+  } catch (e) { audioErr = e.name || String(e); console.error('sound failed', e); }
+}
+function buildAudio() {
+  AC = new (window.AudioContext || window.webkitAudioContext)();
+  if (AC.state !== 'running') AC.resume();
+  A.out = gain(0); const comp = AC.createDynamicsCompressor(); chain(A.out, comp, AC.destination);
+  A.out.gain.setValueAtTime(0, AC.currentTime); A.out.gain.linearRampToValueAtTime(muted ? 0 : 1, AC.currentTime + 4);           // fade in
+  // a soft room-sized reverb for everything far away
+  const ir = AC.createBuffer(2, AC.sampleRate * 3, AC.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3; }
+  A.rev = AC.createConvolver(); A.rev.buffer = ir; chain(A.rev, gain(0.5), A.out);
+  const brown = noiseBuf('brown'), pink = noiseBuf('pink'), white = noiseBuf('white');
+
+  // wind: a low body + a whistling band, both swelling with gusts and drifting in stereo
+  A.wLowF = filt('lowpass', 300); A.wLowG = gain(0);
+  chain(loop(brown), A.wLowF, A.wLowG, A.out);
+  A.wHiF = filt('bandpass', 700, 3); A.wHiG = gain(0); A.wPan = AC.createStereoPanner();
+  chain(loop(pink), A.wHiF, A.wHiG, A.wPan, A.out); A.wHiG.connect(A.rev);
+  A.wHi2F = filt('bandpass', 1400, 6); A.wHi2G = gain(0);
+  chain(loop(pink), A.wHi2F, A.wHi2G, A.out);
+
+  // rain: a hiss of many tiny drops
+  A.rainG = gain(0); chain(loop(white), filt('highpass', 1200), filt('lowpass', 8000), A.rainG, A.out); A.rainG.connect(A.rev);
+
+  // people murmuring in the distance: a few formant "voices", muffled and far
+  A.murG = gain(0); const mLP = filt('lowpass', 1100);
+  chain(A.murG, mLP); mLP.connect(A.rev); chain(mLP, gain(0.35), A.out);
+  const bed = chain(loop(pink), filt('bandpass', 520, 1.2), gain(0.18)); bed.connect(A.murG);
+  for (let v = 0; v < 5; v++) voice();
+
+  setInterval(audioTick, 100);
+  setTimeout(birdLoop, 1500);
+}
+
+function voice() {
+  const f0 = rnd(105, 230), o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f0;
+  const vib = AC.createOscillator(), vg = gain(f0 * 0.03); vib.frequency.value = rnd(3, 5); chain(vib, vg, o.frequency); vib.start();
+  const f1 = filt('bandpass', 500, 6), f2 = filt('bandpass', 1500, 8), env = gain(0), pan = AC.createStereoPanner();
+  pan.pan.value = rnd(-0.8, 0.8);
+  o.connect(f1); o.connect(f2); f1.connect(env); f2.connect(env); chain(env, pan, A.murG); o.start();
+  const talk = () => {
+    let t = AC.currentTime + 0.05; const syl = 4 + (Math.random() * 14) | 0;
+    for (let i = 0; i < syl; i++) {
+      const d = rnd(0.12, 0.26);
+      f1.frequency.setTargetAtTime(rnd(300, 850), t, 0.03); f2.frequency.setTargetAtTime(rnd(900, 2300), t, 0.03);
+      o.frequency.setTargetAtTime(f0 * rnd(0.85, 1.2), t, 0.08);
+      env.gain.setTargetAtTime(rnd(0.05, 0.12), t, 0.03); env.gain.setTargetAtTime(0.004, t + d * 0.7, 0.04);
+      t += d;
+    }
+    setTimeout(talk, (t - AC.currentTime) * 1000 + rnd(600, 4000));
+  };
+  setTimeout(talk, rnd(0, 3000));
+}
+
+const SPECIES = [                                         // three birds that keep their own songs
+  { f: 3400, span: 1500, n: [3, 7], d: 0.07, gap: 0.05, shape: 'up' },
+  { f: 2400, span: 900, n: [2, 4], d: 0.16, gap: 0.09, shape: 'down' },
+  { f: 5200, span: 1800, n: [6, 12], d: 0.035, gap: 0.03, shape: 'trill' },
+];
+function chirp() {
+  const sp = SPECIES[(Math.random() * SPECIES.length) | 0], pan = AC.createStereoPanner(), g = gain(0);
+  pan.pan.value = rnd(-0.9, 0.9); const far = rnd(0.3, 1);
+  const o = AC.createOscillator(); o.type = 'sine'; chain(o, g, pan, A.out); g.connect(A.rev);
+  let t = AC.currentTime + 0.02; const n = sp.n[0] + (Math.random() * (sp.n[1] - sp.n[0])) | 0, base = sp.f * rnd(0.92, 1.08);
+  for (let i = 0; i < n; i++) {
+    const a = sp.shape === 'down' ? base + sp.span : base, b = sp.shape === 'down' ? base : base + sp.span * (sp.shape === 'trill' ? 0.3 : 1);
+    o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(b, t + sp.d);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05 * far, t + sp.d * 0.25); g.gain.linearRampToValueAtTime(0, t + sp.d);
+    t += sp.d + sp.gap * rnd(0.7, 1.4);
+  }
+  o.start(); o.stop(t + 0.1);
+}
+function cricket() {
+  const o = AC.createOscillator(), g = gain(0), pan = AC.createStereoPanner(); pan.pan.value = rnd(-1, 1);
+  o.frequency.value = rnd(4300, 4800); chain(o, g, pan, A.out);
+  let t = AC.currentTime + 0.02;
+  for (let i = 0; i < 3; i++) { g.gain.setValueAtTime(0.012, t); g.gain.setValueAtTime(0, t + 0.018); t += 0.045; }
+  o.start(); o.stop(t + 0.05);
+}
+function birdLoop() {
+  const calm = 1 - clamp((mood - 0.3) / 0.5), wl = 1 - windI() * 0.8;           // storms & strong wind hush the birds
+  if (dayS > 0.5) { if (Math.random() < calm * wl * 0.8) chirp(); if (Math.random() < calm * wl * 0.4) setTimeout(chirp, rnd(200, 700)); }
+  else if (Math.random() < calm * wl) cricket();
+  setTimeout(birdLoop, dayS > 0.5 ? rnd(500, 2600) : rnd(350, 900));
+}
+
+function thunder() {
+  if (!AC || muted) return;
+  const t = AC.currentTime + rnd(0.6, 2.5), src = AC.createBufferSource();
+  src.buffer = noiseBuf('brown', 8);
+  const lp = filt('lowpass', 260), g = gain(0); chain(src, lp, g, A.out); g.connect(A.rev);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.6, t + 0.08);
+  for (let k = 1; k < 6; k++) g.gain.linearRampToValueAtTime(rnd(0.4, 1.3) / k ** 0.6, t + k * rnd(0.4, 0.9));
+  g.gain.linearRampToValueAtTime(0, t + 7);
+  lp.frequency.setValueAtTime(900, t); lp.frequency.exponentialRampToValueAtTime(120, t + 3);
+  src.start(t); src.stop(t + 7.5);
+}
+
+function audioTick() {
+  if (!AC) return;
+  const wi = windI(), gi = gustI();
+  gustClock -= 0.1;
+  if (gustClock <= 0) { gustT = rnd(0.15, 1) ** (1.4 - gi); gustClock = rnd(1.2, 4.5) * (1.3 - wi); }
+  gust += (gustT - gust) * (0.03 + 0.07 * wi);
+  const sw0 = mix(0.35, 1, gust) * mix(1, 1.35, gi * gust);
+  // real recordings carry the wind when present; the synth only fills what's missing
+  realFade = Math.min(1, realFade + 0.1 / 4);
+  const vol = muted ? 0 : realFade;
+  if (REAL.light) REAL.light.volume = clamp(vol * clamp(1.15 - wi * 1.3) * mix(0.6, 1, gust));
+  if (REAL.strong) REAL.strong.volume = clamp(vol * clamp((wi - 0.22) / 0.55) * mix(0.55, 1, gust));
+  const synthW = REAL.light ? (REAL.strong ? 0 : clamp((wi - 0.3) / 0.45)) : (REAL.strong ? clamp(1 - wi * 1.6) : 1);
+  const sw = sw0 * synthW;
+  set(A.wLowG.gain, (0.04 + 0.55 * wi ** 1.1) * sw, 0.5);
+  set(A.wLowF.frequency, 140 + 900 * wi * gust, 0.6);
+  set(A.wHiG.gain, (0.012 + 0.32 * wi ** 1.5) * sw, 0.5);
+  set(A.wHiF.frequency, 380 + 1300 * wi * gust + 120 * Math.sin(AC.currentTime * 0.3), 0.7);
+  set(A.wHiF.Q, 2 + 5 * gust * wi, 0.7);
+  set(A.wHi2G.gain, 0.2 * Math.max(0, wi - 0.45) * gust * synthW, 0.4);                  // the howl only appears in real storms
+  set(A.wHi2F.frequency, 900 + 1100 * gust, 0.5);
+  set(A.wPan.pan, Math.sin(AC.currentTime * 0.11) * 0.6, 1);
+  set(A.rainG.gain, 0.32 * rainS * mix(0.8, 1.15, gust), 0.8);
+  set(A.murG.gain, 0.55 * mix(1, 0.35, mood) * mix(1, 0.45, 1 - dayS) * (1 - wi * 0.5), 2);
+}
+
+/* ---------- controls (invisible) ---------- */
+function toggleDbg() { dbgOn = !dbgOn; dbg.style.display = dbgOn ? 'block' : 'none'; $('#tg').classList.toggle('on', dbgOn); }
+$('#tg').addEventListener('click', ev => { ev.stopPropagation(); startAudio(); toggleDbg(); });
+let mouseT;                                        // the cursor shows while the mouse moves, hides when still
+addEventListener('mousemove', () => { document.body.classList.add('mouse'); clearTimeout(mouseT); mouseT = setTimeout(() => document.body.classList.remove('mouse'), 2500); });
+let dbgOn = false;
+addEventListener('pointerdown', startAudio); addEventListener('touchstart', startAudio);
+addEventListener('click', () => { startAudio(); if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); });
+addEventListener('keydown', ev => {
+  const k = ev.key.toLowerCase();
+  startAudio();
+  if (k === 's') $('#pal').classList.toggle('off');
+  if (k === 'v') { muted = !muted; if (A.out) A.out.gain.setTargetAtTime(muted ? 0 : 1, AC.currentTime, 0.5); }
+  if (k === 'i') $('#info').style.opacity = $('#info').style.opacity === '0' ? '' : '0';
+  if (k === 'd') toggleDbg();
+  if (k === 'm') demo = !demo || !camOK;
+  if (k === '0') override = null;
+  if (PRESETS[k]) override = PRESETS[k];
+  drawStrip();
+});
+
+startCamera();
+}
+</script>
+</body>
+</html>
