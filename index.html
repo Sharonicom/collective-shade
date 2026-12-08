@@ -13,51 +13,19 @@
   מקשים (לא נראים על המסך):
     לחיצה  מסך מלא        S  הסתרת הפלטה        D  חלון בדיקה של המצלמה
     V  השתקה / סאונד (הסאונד מתחיל בלחיצה הראשונה)
-    X  מחיקת כל הדאטה שנשמר במכשיר הזה
     הקלטות רוח אמיתיות: לשים ליד הקובץ wind-light.mp3 (רוח קלה ועלים) ו-wind-strong.mp3 (סערה)
     0 מזג אוויר חי   1 שמיים בהירים   2 סערה   3 גשם        M  מצב הדגמה (בלי מצלמה)   I  הסתרת נתוני מזג האוויר
   פרמטרים בכתובת: ?lat=32.08&lon=34.78  ?demo
 */
-html,body{margin:0;background:#fff;overflow-x:hidden}
-#hero{position:relative;height:100vh;overflow:hidden;background:#0d0f14;cursor:none}
-body.mouse #hero{cursor:default}
-#sky{position:absolute;inset:0;width:100%;height:100%;display:block}
+html,body{margin:0;height:100%;background:#0d0f14;overflow:hidden;cursor:none}
+body.mouse{cursor:default}
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block}
 #strip{position:fixed;left:50%;bottom:5vh;transform:translateX(-50%);display:flex;align-items:center;gap:2px;transition:opacity 3s ease}
 #strip i{display:block;width:clamp(34px,3.6vw,56px);height:clamp(12px,1.2vw,18px);transition:background-color 1.5s ease}
 #strip i.miss{width:9px;height:9px;margin-inline-start:16px;border-radius:50%}
 #strip{display:none}
-/* ---------- data section (scroll below the installation) ---------- */
-#down{position:absolute;left:50%;bottom:3.2vh;transform:translateX(-50%);color:#fff;opacity:.7;padding:10px;cursor:pointer;transition:opacity .3s}
-#down:hover{opacity:1}
-html{scroll-behavior:smooth}
-#data{color:#141414;font-family:'David Libre',Georgia,serif;padding:14vh 6vw 18vh;max-width:1400px;margin:0 auto}
-#data .blk{margin-bottom:16vh}
-#data h2{font-weight:400;font-size:clamp(26px,2.4vw,40px);line-height:1.1;margin:0 0 6px}
-#data .sub{font-size:14px;color:#8a8a8a;margin:0 0 36px}
-#data .empty{font-size:15px;color:#9a9a9a}
-#dBar{display:flex;gap:2px;align-items:flex-start}
-#dBar .seg{min-width:0;flex-basis:0}
-#dBar .sw{height:clamp(90px,11vw,170px)}
-#dBar .lb{padding-top:10px;font-size:13px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#dBar .lb b{font-weight:400;display:block;font-size:15px}
-#dBar .lb i{font-style:normal;color:#8a8a8a}
-#dTrend{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 48px}
-#dTrend .col h3{font-weight:400;font-size:15px;color:#8a8a8a;margin:0 0 14px}
-#dTrend .row{display:grid;grid-template-columns:64px 1fr auto;align-items:center;gap:16px;padding:10px 0;border-top:1px solid #eee}
-#dTrend .row .sw{height:36px}
-#dTrend .row .nm{font-size:15px;line-height:1.3}
-#dTrend .row .nm i{display:block;font-style:normal;font-size:12px;color:#8a8a8a}
-#dTrend .row .dl{font-size:18px;white-space:nowrap}
-#dArch .day{margin-bottom:56px}
-#dArch .day h3{font-weight:400;font-size:20px;margin:0 0 18px;padding-bottom:10px;border-bottom:1px solid #eee}
-#dArch .hr{display:grid;grid-template-columns:64px 1fr;gap:16px;align-items:start;margin-bottom:14px}
-#dArch .hr .t{font-size:13px;color:#8a8a8a;padding-top:8px}
-#dArch .grid{display:flex;flex-wrap:wrap;gap:14px 18px}
-#dArch .mp{display:flex;width:clamp(96px,8.5vw,140px);height:clamp(26px,2.2vw,36px);border-radius:5px;overflow:hidden}
-#dArch .mp i{flex:1}
-
 /* the room's palette — 2×2 grid, after the Figma frame "Desktop 7" (1648-wide: grid 434×271, gap 12) */
-#pal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:26.33vw;aspect-ratio:434/271;display:grid;grid-template:1fr 1fr / 1fr 1fr;gap:.728vw;transition:opacity 2s ease}
+#pal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:26.33vw;aspect-ratio:434/271;display:grid;grid-template:1fr 1fr / 1fr 1fr;gap:.728vw;transition:opacity 2s ease}
 #pal.off{opacity:0}
 #pal .c{position:relative;background:#d9d9d9;transition:background-color 1.5s ease}
 #pal .lb{position:absolute;display:flex;flex-direction:column;gap:2px;font-family:'David Libre',Georgia,serif;font-weight:400;line-height:normal;color:#000;max-width:88%;transition:color 1.5s ease}
@@ -67,12 +35,12 @@ html{scroll-behavior:smooth}
 #pal .c:nth-child(even) .lb{left:.24vw;align-items:flex-start;text-align:left}
 #pal .c:nth-child(-n+2) .lb{bottom:.24vw}
 #pal .c:nth-child(n+3) .lb{top:.3vw}
-#info{position:absolute;right:4vw;bottom:5vh;text-align:right;font:200 clamp(15px,1.35vw,22px)/1.45 Heebo,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:#fff;opacity:.88;transition:color 6s ease,opacity 2s ease;pointer-events:none}
+#info{position:fixed;right:4vw;bottom:5vh;text-align:right;font:200 clamp(15px,1.35vw,22px)/1.45 Heebo,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:#fff;opacity:.88;transition:color 6s ease,opacity 2s ease;pointer-events:none}
 #info div{white-space:nowrap}
 #info .t{font-weight:300}
 #info{text-shadow:0 1px 14px rgba(0,0,0,.12)}
 #strip.off{opacity:0}
-#dbg{position:absolute;right:4vw;bottom:calc(5vh + 4.4em + 40px);width:256px;height:auto;display:none;border-radius:6px;box-shadow:0 8px 30px #0005;font-size:clamp(15px,1.35vw,22px)}
+#dbg{position:fixed;right:4vw;bottom:calc(5vh + 4.4em + 40px);width:256px;height:auto;display:none;border-radius:6px;box-shadow:0 8px 30px #0005;font-size:clamp(15px,1.35vw,22px)}
 #tg{display:block;margin:10px 0 0 auto;width:30px;height:16px;padding:0;border-radius:9px;border:1px solid currentColor;background:transparent;color:inherit;position:relative;opacity:.6;cursor:pointer;pointer-events:auto;transition:opacity .4s}
 #tg::after{content:'';position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:currentColor;transition:left .35s ease}
 #tg.on{opacity:1}#tg.on::after{left:16px}#tg:focus-visible{outline:1px solid currentColor;outline-offset:3px}
@@ -80,19 +48,11 @@ video{display:none}
 </style>
 </head>
 <body>
-<section id="hero">
 <canvas id="sky"></canvas>
 <div id="strip" dir="ltr"></div>
 <div id="pal" dir="ltr"><div class="c"><div class="lb"><span class="n"></span><span class="h"></span></div></div><div class="c"><div class="lb"><span class="n"></span><span class="h"></span></div></div><div class="c"><div class="lb"><span class="n"></span><span class="h"></span></div></div><div class="c"><div class="lb"><span class="n"></span><span class="h"></span></div></div></div>
 <div id="info" dir="rtl"><div id="iP"></div><div class="t" id="iT"></div><div id="iR"></div><button id="tg" aria-label="camera view"></button></div>
 <canvas id="dbg" width="256" height="144"></canvas>
-<a id="down" href="#data" aria-label="data"><svg width="22" height="12" viewBox="0 0 22 12"><path d="M1 1l10 10L21 1" fill="none" stroke="currentColor" stroke-width="1"/></svg></a>
-</section>
-<main id="data" dir="ltr">
-  <section class="blk"><h2>colours of the day</h2><p class="sub" id="dDay"></p><div id="dBar"></div></section>
-  <section class="blk"><h2>trending</h2><p class="sub">the last hour against the whole day</p><div id="dTrend"></div></section>
-  <section class="blk"><h2>palette archive</h2><p class="sub">each palette the room wore, by day and hour</p><div id="dArch"></div></section>
-</main>
 <video id="cam" playsinline muted></video>
 <script type="module">
 {
@@ -312,7 +272,7 @@ setTimeout(findMissing, 6000); setInterval(findMissing, 40000);
 const cv = $('#sky'), ctx = cv.getContext('2d');
 let VW, VH, dpr;
 function resize() {
-  dpr = Math.min(devicePixelRatio || 1, 1.5); VW = document.documentElement.clientWidth; VH = innerHeight;
+  dpr = Math.min(devicePixelRatio || 1, 1.5); VW = innerWidth; VH = innerHeight;
   cv.width = VW * dpr; cv.height = VH * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 resize(); addEventListener('resize', resize);
@@ -699,108 +659,6 @@ function audioTick() {
   set(A.murG.gain, 0.55 * mix(1, 0.35, mood) * mix(1, 0.45, 1 - dayS) * (1 - wi * 0.5), 2);
 }
 
-
-/* ---------- memory: the room's colour data, kept on this device only (numbers, never images) ---------- */
-const STORE_KEY = 'collective-shade-data-v1', FAST = Q.has('fast');
-const SAMPLE_MS = FAST ? 1000 : 10000, HOUR_MS = 3600 * 1000;
-let store; try { store = JSON.parse(localStorage.getItem(STORE_KEY)) || null; } catch (e) { store = null; }
-if (!store || !store.days) store = { days: {}, recent: [] };
-const saveStore = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {} };
-const pad2 = n => String(n).padStart(2, '0');
-const dayKey = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-const MERGE = 0.0049;                                     // colours closer than ~0.07 in OKLab count as one
-function addToBuckets(bs, lab, w) {
-  let best = -1, bd = 1e9;
-  bs.forEach((b, i) => { const d = d2(b.l, lab); if (d < bd) { bd = d; best = i; } });
-  if (best >= 0 && bd < MERGE) { const b = bs[best], t = w / (b.w + w); b.l = lerp3(b.l, lab, t); b.w += w; }
-  else bs.push({ l: lab.slice(), w });
-  if (bs.length > 48) {                                    // fold the smallest into its nearest neighbour
-    bs.sort((a, b) => b.w - a.w); const s = bs.pop();
-    let n = 0, nd = 1e9; bs.forEach((b, i) => { const d = d2(b.l, s.l); if (d < nd) { nd = d; n = i; } }); bs[n].w += s.w;
-  }
-}
-let lastArch = null, pendingArch = 0;
-function sampleData() {
-  if (demo || !camOK) return;
-  const now = new Date(), t = now.getTime(), dk = dayKey(now), hk = pad2(now.getHours());
-  const day = store.days[dk] || (store.days[dk] = { buckets: [], hours: {} });
-  const pal = shown.map(o => ({ l: o.lab.slice(), w: o.w }));
-  pal.forEach(o => addToBuckets(day.buckets, o.l, o.w * SAMPLE_MS / 1000));
-  store.recent.push([t, pal.map(o => [...o.l.map(v => +v.toFixed(4)), +o.w.toFixed(3)])]);
-  store.recent = store.recent.filter(r => t - r[0] < HOUR_MS);
-  // archive: a palette is kept when it differs from the last kept one and holds for two samples (or once per active hour)
-  const hrs = day.hours[hk] || (day.hours[hk] = []);
-  const diff = lastArch ? pal.reduce((s, o) => s + o.w * Math.min(...lastArch.map(l => d2(l, o.l))), 0) : 1;
-  pendingArch = diff > 0.004 ? pendingArch + 1 : 0;
-  if (pendingArch >= 2 || !hrs.length) {
-    const sorted = pal.slice().sort((a, b) => b.w - a.w);
-    hrs.push({ t, c: sorted.map(o => labHex(o.l)) });
-    lastArch = sorted.map(o => o.l); pendingArch = 0;
-  }
-  saveStore();
-}
-setInterval(sampleData, SAMPLE_MS);
-
-const nameFor = (() => {                                   // The Color API name, Sanzo Wada while it loads or offline
-  const pending = new Set();
-  return lab => {
-    const hex = labHex(lab).slice(1), key = hex.replace(/../g, c => (parseInt(c, 16) & 0xf8).toString(16).padStart(2, '0'));
-    if (nameCache.has(key)) return nameCache.get(key).toLowerCase();
-    if (!pending.has(key)) {
-      pending.add(key);
-      fetch(`https://www.thecolorapi.com/id?hex=${hex}&format=json`).then(r => r.json())
-        .then(j => { nameCache.set(key, j.name.value); }).catch(() => nameCache.set(key, sanzoName(lab)));
-    }
-    return sanzoName(lab).toLowerCase();
-  };
-})();
-const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const sw = (hex, cls = 'sw') => `<div class="${cls}" style="background:${esc(hex)}"></div>`;
-
-function renderData() {
-  const now = new Date(), today = store.days[dayKey(now)];
-  $('#dDay').textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).toLowerCase();
-  // 1. colours of the day
-  if (!today || !today.buckets.length) $('#dBar').innerHTML = '<p class="empty">nothing read yet today. let the camera watch the room.</p>';
-  else {
-    const top = today.buckets.slice().sort((a, b) => b.w - a.w).slice(0, 10), tot = top.reduce((s, b) => s + b.w, 0);
-    $('#dBar').innerHTML = top.map(b => {
-      const pc = b.w / tot * 100, hex = labHex(b.l);
-      return `<div class="seg" style="flex-grow:${pc.toFixed(2)}" title="${esc(nameFor(b.l))} · ${hex} · ${pc.toFixed(1)}%">${sw(hex)}` +
-        (pc >= 6 ? `<div class="lb"><b>${esc(nameFor(b.l))}</b><i>${hex} · ${Math.round(pc)}%</i></div>` : '') + '</div>';
-    }).join('');
-  }
-  // 2. trending: share in the last hour minus share over the day
-  const rec = store.recent, span = rec.length ? rec[rec.length - 1][0] - rec[0][0] : 0;
-  if (!today || span < 5 * 60 * 1000) $('#dTrend').innerHTML = '<p class="empty">trends appear after a few minutes of watching.</p>';
-  else {
-    const bs = today.buckets.slice().sort((a, b) => b.w - a.w).slice(0, 16), dTot = bs.reduce((s, b) => s + b.w, 0);
-    const recW = bs.map(() => 0); let rTot = 0;
-    rec.forEach(r => r[1].forEach(([L, a, b, w]) => {
-      let bi = -1, bd = 1e9; bs.forEach((x, i) => { const d = d2(x.l, [L, a, b]); if (d < bd) { bd = d; bi = i; } });
-      rTot += w; if (bd < MERGE * 2) recW[bi] += w;
-    }));
-    const rows = bs.map((b, i) => ({ b, d: (recW[i] / (rTot || 1) - b.w / dTot) * 100, now: recW[i] / (rTot || 1) * 100 }))
-      .filter(r => r.now > 2 || r.b.w / dTot > 0.02);
-    const up = rows.filter(r => r.d > 0.5).sort((a, b) => b.d - a.d).slice(0, 4);
-    const down = rows.filter(r => r.d < -0.5).sort((a, b) => a.d - b.d).slice(0, 4);
-    const row = (r, ar) => `<div class="row">${sw(labHex(r.b.l))}<div class="nm">${esc(nameFor(r.b.l))}<i>${labHex(r.b.l)} · ${Math.round(r.now)}% this hour</i></div><div class="dl">${ar} ${Math.abs(r.d).toFixed(0)}%</div></div>`;
-    const col = (h, list, ar) => `<div class="col"><h3>${h}</h3>${list.length ? list.map(r => row(r, ar)).join('') : '<p class="empty">steady</p>'}</div>`;
-    $('#dTrend').innerHTML = col('rising', up, '↑') + col('falling', down, '↓');
-  }
-  // 3. palette archive: days, newest first; hours inside each day, newest first
-  const days = Object.keys(store.days).sort().reverse().filter(k => Object.keys(store.days[k].hours).length);
-  $('#dArch').innerHTML = !days.length ? '<p class="empty">the archive fills as people come and go.</p>' : days.map(k => {
-    const [y, m, d] = k.split('-').map(Number), label = new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).toLowerCase();
-    const hrs = Object.keys(store.days[k].hours).sort().reverse();
-    return `<div class="day"><h3>${esc(label)}</h3>` + hrs.map(h => `<div class="hr"><div class="t">${esc(h)}:00</div><div class="grid">` +
-      store.days[k].hours[h].slice().reverse().map(p => {
-        const tm = new Date(p.t); return `<div class="mp" title="${pad2(tm.getHours())}:${pad2(tm.getMinutes())} · ${p.c.map(esc).join(' ')}">${p.c.map(c => `<i style="background:${esc(c)}"></i>`).join('')}</div>`;
-      }).join('') + '</div></div>').join('') + '</div>';
-  }).join('');
-}
-renderData(); setInterval(renderData, FAST ? 2000 : 10000);
-
 /* ---------- controls (invisible) ---------- */
 function toggleDbg() { dbgOn = !dbgOn; dbg.style.display = dbgOn ? 'block' : 'none'; $('#tg').classList.toggle('on', dbgOn); }
 $('#tg').addEventListener('click', ev => { ev.stopPropagation(); startAudio(); toggleDbg(); });
@@ -808,7 +666,7 @@ let mouseT;                                        // the cursor shows while the
 addEventListener('mousemove', () => { document.body.classList.add('mouse'); clearTimeout(mouseT); mouseT = setTimeout(() => document.body.classList.remove('mouse'), 2500); });
 let dbgOn = false;
 addEventListener('pointerdown', startAudio); addEventListener('touchstart', startAudio);
-addEventListener('click', ev => { startAudio(); if (!ev.target.closest('#hero') || ev.target.closest('#down')) return; if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); });
+addEventListener('click', () => { startAudio(); if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); });
 addEventListener('keydown', ev => {
   const k = ev.key.toLowerCase();
   startAudio();
@@ -819,7 +677,6 @@ addEventListener('keydown', ev => {
   if (k === 'm') demo = !demo || !camOK;
   if (k === '0') override = null;
   if (PRESETS[k]) override = PRESETS[k];
-  if (k === 'x' && confirm('Clear all the colour data saved on this device?')) { store = { days: {}, recent: [] }; lastArch = null; saveStore(); renderData(); }
   drawStrip();
 });
 
